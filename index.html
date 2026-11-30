@@ -542,8 +542,14 @@ function calcMonthPay(e,mo){
 function activeE(){return S.emps.filter(function(e){return e.status==="active"})}
 // 화면에 보이는 직원 (숨김 제외) — 급여계산 탭 표시용
 function visibleE(){return activeE().filter(function(e){return !e.hidden})}
-// 해당 월의 급여 대상: 재직자 + 그 달(이후)에 퇴사한 직원 (마지막 달 급여 누락 방지)
-function payrollE(mo){return S.emps.filter(function(e){return e.status==="active"||(e.resignDate&&mo<=e.resignDate.slice(0,7))})}
+// 해당 월의 급여 대상: 재직자 + 퇴사월 이전/당월 실제 근무시간이 있는 퇴사자
+function payrollE(mo){
+  return S.emps.filter(function(e){
+    if(e.status==="active")return true;
+    if(e.status!=="resigned"||!e.resignDate||mo>e.resignDate.slice(0,7))return false;
+    return monthHours(calcMonthPay(e,mo))>0;
+  });
+}
 
 // 해당 날짜에 적용되는 시급 반환 (시급 이력 기반)
 function wageForDate(e,dateStr){
