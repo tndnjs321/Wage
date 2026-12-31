@@ -506,6 +506,42 @@ function allowanceCheckboxes(eid,pay){
   }).join("");
 }
 
+// 월 경계의 주휴 누락 가능성 안내 전용 (급여 계산 및 저장에는 사용하지 않음)
+function crossMonthWeeklyWarnings(e,mo){
+  var days=dim(mo),parts=mo.split("-"),y=+parts[0],m=+parts[1]-1;
+  var starts=[],first=dow(mo,1),last=dow(mo,days);
+  if(first>0)starts.push(new Date(y,m,1-first));
+  if(last<6)starts.push(new Date(y,m,days-last));
+  var today=todayStr(),warnings=[];
+  function dateKey(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
+  starts.forEach(function(start){
+    var sums={},end=new Date(start.getFullYear(),start.getMonth(),start.getDate()+6);
+    for(var i=0;i<7;i++){
+      var date=new Date(start.getFullYear(),start.getMonth(),start.getDate()+i),key=dateKey(date),month=key.slice(0,7);
+      if(!Object.prototype.hasOwnProperty.call(sums,month))sums[month]=0;
+      if(e.status==="resigned"&&(!e.resignDate||key>e.resignDate))continue;
+      var l=getLog(e.id,month,date.getDate());
+      sums[month]+=calcDay(l.start||"",l.end||"",e.breakMin||0).total;
+    }
+    var months=Object.keys(sums).sort(),a=Math.round(sums[months[0]]*100)/100,b=Math.round(sums[months[1]]*100)/100;
+    var current=mo===months[0]?a:b,total=Math.round((a+b)*100)/100;
+    if(current<=0)return;
+    var confirmed=a>0&&b>0&&total>=15&&(a<15||b<15);
+    var pending=!confirmed&&current<15&&today>=dateKey(start)&&today<=dateKey(end)&&total<15;
+    if(!confirmed&&!pending)return;
+    warnings.push({from:dateKey(start),to:dateKey(end),months:months,hours:[a,b],total:total,pending:pending});
+  });
+  return warnings;
+}
+function crossMonthWeeklyWarningHtml(warnings){
+  return warnings.map(function(w){
+    var range=w.from.slice(5).replace("-","/")+"~"+w.to.slice(5).replace("-","/");
+    var amounts=w.months.map(function(m,i){return (+m.slice(5))+"월 "+w.hours[i]+"h"}).join(" + ");
+    var msg=w.pending?"인접 월 근무기록까지 확인해 주세요.":"월별로 나뉘어 주휴수당 일부 또는 전부가 누락될 수 있습니다.";
+    return '<div class="ws" style="background:var(--os);color:var(--orange);line-height:1.5;margin:8px 0 0"><b>⚠ 주휴수당 확인 ('+range+')</b><br>입력된 근무기록: '+amounts+' = '+w.total+'h<br>'+msg+'</div>';
+  }).join("");
+}
+
 function calcMonthPay(e,mo){
   // 퇴사자: 퇴사일이 속한 달까지는 정상 계산, 그 이후 달만 0 처리
   var lastDay=null;
@@ -1218,6 +1254,7 @@ function rCalc(){
     grandTax+=result.tax;
     grandOtherDed+=Math.max(0,pay.total-result.tax-finalPay);
     var open=S.expSum===e.id,gi=e.gender==="female"?"👩":"👨";
+    var weeklyWarnings=crossMonthWeeklyWarnings(e,S.month);
     var bds=e.status==="resigned"?'<span class="bg bgp">퇴사</span>':'';
     if(pay.weekly>0)bds+='<span class="bg bgg">주휴</span>';
     if(pay.night>0)bds+='<span class="bg bgo">야간</span>';
@@ -1236,6 +1273,7 @@ function rCalc(){
       h+='<div style="font-size:16px;font-weight:700;color:var(--accent)">'+fm(finalPay)+'원</div>';
     }
     h+='<div style="font-size:11px;color:var(--dim)">'+(open?"접기 ▲":"상세 ▼")+'</div></div></div>';
+    h+=crossMonthWeeklyWarningHtml(weeklyWarnings);
     if(open){
       h+='<div class="det" onclick="event.stopPropagation()">';
       pay.weeks.forEach(function(w){h+='<div class="ws'+(w.ok?" ok":"")+'">'+w.week+'주차: <b>'+w.hours+'h / '+w.days+'일</b>'+(allowanceExcluded(e.id,S.month,"weekly")?' (주휴 제외)':(w.ok?' ✓ 주휴 '+fm(w.pay)+'원':' (미충족)'))+'</div>';});
